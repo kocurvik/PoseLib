@@ -193,6 +193,10 @@ struct MonoDepthRelativePoseOptions : TwoViewLineOptions {
     // Minimal solver of estimate_monodepth_relative_pose_segments: 0 - 1S1P (relpose_monodepth_1s1p), 1 - 2S
     // (relpose_monodepth_2s)
     int segment_solver = 0;
+    // Minimal solver of estimate_monodepth_relative_pose_lines (MonoDepthRelativePoseLineEstimator): 0 - RePoseD (3
+    // points with depth), 1 - 1L1P (relpose_monodepth_1l1p), 2 - 2L (relpose_monodepth_2l), 3 - 2P1L
+    // (relpose_monodepth_2p1l). 1 and 2 need the line depths in the frame of the point depths.
+    int line_solver = 0;
 };
 
 // Three view relative pose (estimate_threeview_relative_pose), see ThreeViewEstimator

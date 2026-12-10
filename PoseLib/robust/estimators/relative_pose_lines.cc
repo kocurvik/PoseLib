@@ -5,6 +5,7 @@
 #include "PoseLib/robust/utils.h"
 #include "PoseLib/solvers/relpose_2l2p.h"
 #include "PoseLib/solvers/relpose_5pt.h"
+#include "PoseLib/solvers/relpose_monodepth_lines3d.h"
 #include "PoseLib/solvers/relpose_monodepth_segments.h"
 #include "PoseLib/solvers/relpose_upright_3pt.h"
 #include "PoseLib/solvers/relpose_upright_3pt_qep.h"
@@ -133,6 +134,47 @@ void RelativePoseLineEstimator::refine_model(CameraPose *pose) const {
                                     5 * (opt.max_error * opt.max_error), &line_inliers);
     refine_relpose_lines(select_points(x1, inliers), select_points(x2, inliers), select_points(lines, line_inliers),
                          opt.line_residual, pose, bundle_opt, opt.line_weight, line_scale);
+}
+
+void MonoDepthRelativePoseLineEstimator::generate_models(std::vector<MonoDepthTwoViewGeometry> *models) {
+    models->clear();
+    const int solver = opt.line_solver;
+    const size_t num_lines = L1.size(), num_pts = x1.size();
+    const bool enough = (solver == 1 && num_lines >= 1 && num_pts >= 1) || (solver == 2 && num_lines >= 2) ||
+                        (solver == 3 && num_lines >= 1 && num_pts >= 2);
+    if (!enough) {
+        point_estimator.generate_models(models);
+        return;
+    }
+    auto point3d = [&](size_t k, bool first) {
+        return Eigen::Vector3d((first ? d1[k] : d2[k]) * (first ? x1[k] : x2[k]).homogeneous());
+    };
+    for (int attempt = 0; attempt < 10 && models->empty(); ++attempt) {
+        if (solver == 1) {
+            const size_t l = random_int(rng) % num_lines, p = random_int(rng) % num_pts;
+            const Eigen::Vector3d Y1 = point3d(p, true), Y2 = point3d(p, false);
+            // the point at least 1 % of its distance from the line (in both views)
+            auto far_enough = [](const Line3D &L, const Eigen::Vector3d &Y) {
+                const Eigen::Vector3d u = (L.X2 - L.X1).normalized(), w = Y - L.X1;
+                return (w - u.dot(w) * u).norm() > 0.01 * Y.norm();
+            };
+            if (!far_enough(L1[l], Y1) || !far_enough(L2[l], Y2))
+                continue;
+            relpose_monodepth_1l1p(L1[l], L2[l], Y1, Y2, models);
+        } else if (solver == 2) {
+            const size_t a = random_int(rng) % num_lines;
+            size_t b = random_int(rng) % (num_lines - 1);
+            b += (b >= a);
+            relpose_monodepth_2l(L1[a], L1[b], L2[a], L2[b], models);
+        } else {
+            const size_t l = random_int(rng) % num_lines, a = random_int(rng) % num_pts;
+            size_t b = random_int(rng) % (num_pts - 1);
+            b += (b >= a);
+            relpose_monodepth_2p1l(point3d(a, true), point3d(b, true), point3d(a, false), point3d(b, false), L1[l],
+                                   L2[l], models);
+            return;
+        }
+    }
 }
 
 double MonoDepthRelativePoseLineEstimator::score_model(const MonoDepthTwoViewGeometry &model,

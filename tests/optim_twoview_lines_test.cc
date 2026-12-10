@@ -99,8 +99,8 @@ template <int NumParams> bool check_monodepth(bool refine_shift) {
         geometry.shift1 = 0.05;
         geometry.shift2 = -0.03;
     }
-    // 4, 5: line reprojection (scale 0.8)
-    for (int line_residual = 0; line_residual < 6; ++line_residual) {
+    // 4, 5: line reprojection, 6, 7: + line depth (scale 0.8)
+    for (int line_residual = 0; line_residual < 8; ++line_residual) {
         MonoDepthRelPoseRefiner<UniformWeightVector, TestAccumulator> pts_refiner(x1, x2, d1, d2, 0.5, 1.0,
                                                                                   refine_shift);
         TwoViewLineRefiner<MonoDepthTwoViewGeometry, NumParams, TestAccumulator> line_refiner(
@@ -137,6 +137,39 @@ bool test_twoview_line_reprojection_zero() {
     return true;
 }
 
+// The same for the line depth residual; a line depth error in one view that keeps the line in its viewing plane (so
+// the forward reprojection terms stay zero) is penalized
+bool test_twoview_line_depth_zero() {
+    CameraPose pose;
+    std::vector<Point2D> x1, x2;
+    std::vector<double> d1, d2;
+    std::vector<TwoViewLine> lines;
+    setup_scene(10, pose, x1, x2, d1, d2, lines, 2);
+    pose.q = quat_step_post(pose.q, Eigen::Vector3d(-0.01, 0.02, -0.015));
+    pose.t -= Eigen::Vector3d(0.01, 0.02, -0.01);
+    MonoDepthTwoViewGeometry geometry(pose, 1.0);
+    std::vector<char> inliers;
+    REQUIRE_SMALL(compute_twoview_line_depth_msac_score(geometry, lines, 1.0, 1e-12, &inliers), 1e-14);
+    for (char inl : inliers)
+        REQUIRE(inl);
+    REQUIRE_SMALL(compute_twoview_line_msac_score(geometry, lines, 7, 1.0, 1.0, 1e-12), 1e-14);
+    std::vector<TwoViewLine> deeper = lines;
+    for (TwoViewLine &l : deeper)
+        l.za2 *= 1.2; // one endpoint deeper along its ray: the line stays in the viewing plane of view 2
+    double forward_reproj = 0.0, forward_depth = 0.0;
+    for (const TwoViewLine &l : deeper) {
+        for (const LineEndpointTerm &term : line_endpoint_terms(geometry, l))
+            if (term.forward)
+                forward_reproj += std::abs(line_point_distance(term.n, term.Z));
+        for (const LineDepthTerm &term : line_depth_terms(geometry, l))
+            if (term.end.forward)
+                forward_depth += std::abs(term.r);
+    }
+    REQUIRE_SMALL(forward_reproj, 1e-10);
+    REQUIRE(forward_depth > 1e-3);
+    return true;
+}
+
 bool test_twoview_line_monodepth_jacobian() { return check_monodepth<7>(false); }
 bool test_twoview_line_monodepth_shift_jacobian() { return check_monodepth<9>(true); }
 
@@ -145,5 +178,6 @@ bool test_twoview_line_monodepth_shift_jacobian() { return check_monodepth<9>(tr
 using namespace test::twoview_lines;
 std::vector<Test> register_optim_twoview_lines_test() {
     return {TEST(test_twoview_line_relpose_jacobian), TEST(test_twoview_line_monodepth_jacobian),
-            TEST(test_twoview_line_monodepth_shift_jacobian), TEST(test_twoview_line_reprojection_zero)};
+            TEST(test_twoview_line_monodepth_shift_jacobian), TEST(test_twoview_line_reprojection_zero),
+            TEST(test_twoview_line_depth_zero)};
 }

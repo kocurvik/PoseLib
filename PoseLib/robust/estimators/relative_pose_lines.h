@@ -67,7 +67,13 @@ class RelativePoseLineEstimator {
 // the MSAC score and the local optimization (opt.line_refine, as in RelativePoseLineEstimator; the line residuals are
 // in the units of the Sampson error). The minimal samples are those of RelativePoseMonoDepthEstimator.
 // opt.line_residual 4, 5 add the line reprojection residual (see TwoViewLine), scaled as the point reprojection errors
-// (sqrt(scale_reproj)), it needs line depths in the frame of the point depths.
+// (sqrt(scale_reproj)), 6, 7 also the line depth residual; they need line depths in the frame of the point depths.
+// opt.line_solver selects the minimal samples: 0 - those of RelativePoseMonoDepthEstimator (3 points with depth),
+// 1 - 1 line + 1 point with depth (relpose_monodepth_1l1p), 2 - 2 lines (relpose_monodepth_2l), 3 - 2 points with depth
+// + 1 line direction (relpose_monodepth_2p1l). Without enough lines (or points) the samples of
+// RelativePoseMonoDepthEstimator are used. For 1 and 2 up to 10 samples are drawn until a non-degenerate one is found
+// (1L1P: the point at least 1 % of its distance from the line, 2L: see relpose_monodepth_2l). sample_sz is that of the
+// points (fixed iteration counts are assumed).
 //   x1, x2 - points in normalized image coordinates, d1, d2 - their depths
 //   L1, L2 - 3D line segments in the camera frames (depth * ray), arbitrary scale per view
 class MonoDepthRelativePoseLineEstimator {
@@ -77,14 +83,16 @@ class MonoDepthRelativePoseLineEstimator {
                                        const std::vector<double> &d2, const std::vector<Line3D> &L1,
                                        const std::vector<Line3D> &L2)
         : point_estimator(opt, x1, x2, d1, d2), sample_sz(point_estimator.sample_sz), num_data(x1.size()), opt(opt),
-          x1(x1), x2(x2), d1(d1), d2(d2), lines(make_twoview_lines(L1, L2)),
+          x1(x1), x2(x2), d1(d1), d2(d2), L1(L1), L2(L2), lines(make_twoview_lines(L1, L2)),
           line_scale(opt.max_errors[1] / std::sin(opt.max_line_angle * M_PI / 180.0)),
           scale_reproj(opt.max_errors[0] > 0.0
                            ? (opt.max_errors[1] * opt.max_errors[1]) / (opt.max_errors[0] * opt.max_errors[0])
                            : 0.0),
-          reproj_scale(std::sqrt(scale_reproj)) {}
+          reproj_scale(std::sqrt(scale_reproj)) {
+        rng = opt.ransac.seed;
+    }
 
-    void generate_models(std::vector<MonoDepthTwoViewGeometry> *models) { point_estimator.generate_models(models); }
+    void generate_models(std::vector<MonoDepthTwoViewGeometry> *models);
     double score_model(const MonoDepthTwoViewGeometry &model, size_t *inlier_count) const;
     void refine_model(MonoDepthTwoViewGeometry *model) const;
 
@@ -99,10 +107,12 @@ class MonoDepthRelativePoseLineEstimator {
     const MonoDepthRelativePoseOptions &opt;
     const std::vector<Point2D> &x1, &x2;
     const std::vector<double> &d1, &d2;
+    const std::vector<Line3D> &L1, &L2;
     const std::vector<TwoViewLine> lines;
     const double line_scale;
     const double scale_reproj;
     const double reproj_scale; // sqrt(scale_reproj), for the line reprojection residual
+    RNG_t rng;
 };
 
 // RePoseD with the minimal samples from matched segments with depth (opt.segment_solver), the score and the refinement

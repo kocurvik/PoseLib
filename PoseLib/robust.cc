@@ -465,7 +465,7 @@ RansacStats estimate_relative_pose_lines(const std::vector<Point2D> &points2D_1,
                                          const Camera &camera2, const RelativePoseOptions &opt,
                                          CameraPose *relative_pose, std::vector<char> *inliers) {
     if (opt.line_refine && uses_reprojection_residual(opt.line_residual))
-        throw std::invalid_argument("line_residual 4, 5 (line reprojection) need the RePoseD model, use "
+        throw std::invalid_argument("line_residual 4-7 (line reprojection, depth) need the RePoseD model, use "
                                     "estimate_monodepth_relative_pose_lines");
     const size_t num_pts = points2D_1.size();
     std::vector<Point2D> x1_calib(num_pts), x2_calib(num_pts);

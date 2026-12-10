@@ -20,8 +20,19 @@ namespace poselib {
 //                                                each component uses the depth in one view only)
 // line_residual: 0 - direction, 1 - plane, 2 - both (two separately robustified terms per line), 3 - plane with
 // the two components robustified separately (a bad depth in one view does not discard the other component),
-// 4 - reprojection, 5 - plane + reprojection.
-// Reprojection (4, 5, MonoDepthTwoViewGeometry only, the line depths must be in the frame of the point depths, e.g.
+// 4 - reprojection, 5 - plane + reprojection, 6 - reprojection + depth, 7 - plane + reprojection + depth.
+// Depth (6, 7, MonoDepthTwoViewGeometry only, as the reprojection): each endpoint Z mapped to the other view (as for
+// the reprojection) is compared with the 3D line through the endpoints P, Q of the other view in the frame of Z
+// (forward: P = scale (z + shift2) a, backward: P = (z + shift1) a). The reprojection measures the offset of Z from the
+// plane through the camera center and the line, the depth residual the offset within that plane, perpendicular to the
+// line, relative to the depth of Z:
+//   r = w^T (Z - P) / Z_3,   w = v / |v|,  v = P (e^T Q) - Q (e^T P),  e = Q - P   (v is in span(P, Q), v perp. to e)
+// so that reprojection + depth is the distance of Z to the 3D line divided by Z_3 (in the units of the reprojection,
+// also multiplied by reproj_scale, four more scalars per line). With g = (Z - P)^T (I - w w^T) / (|v| Z_3):
+//   dr/dZ = (w - r e3)^T / Z_3,  dr/dP = -w^T / Z_3 + g dv/dP,  dr/dQ = g dv/dQ
+//   dv/dP = (e^T Q) I - P Q^T + Q P^T - Q e^T,  dv/dQ = P Q^T + P e^T - (e^T P) I - Q P^T
+// and P, Q depend on scale, shift2 (forward) or shift1 (backward).
+// Reprojection (4-7, MonoDepthTwoViewGeometry only, the line depths must be in the frame of the point depths, e.g.
 // from the same depth map): as the RePoseD point reprojection, the endpoints of the line in view 1 are mapped to
 // view 2, Z = R ((z + shift1) a) + t, and those of view 2 to view 1, Z = R^T (scale (z + shift2) a - t), and the
 // residual is the signed distance of the projection of Z to the line in the other image, n^T Z / (Z_3 |n_12|),
@@ -79,9 +90,10 @@ inline Eigen::Vector2d line_plane_residual(const Eigen::Matrix3d &R, const TwoVi
 
 inline bool uses_direction_residual(int line_residual) { return line_residual == 0 || line_residual == 2; }
 inline bool uses_plane_residual(int line_residual) {
-    return line_residual == 1 || line_residual == 2 || line_residual == 3 || line_residual == 5;
+    return line_residual == 1 || line_residual == 2 || line_residual == 3 || line_residual == 5 || line_residual == 7;
 }
-inline bool uses_reprojection_residual(int line_residual) { return line_residual == 4 || line_residual == 5; }
+inline bool uses_reprojection_residual(int line_residual) { return line_residual >= 4 && line_residual <= 7; }
+inline bool uses_depth_residual(int line_residual) { return line_residual == 6 || line_residual == 7; }
 
 // Signed distance (normalized image coordinates) of the projection of Z to the image line with normal n
 inline double line_point_distance(const Eigen::Vector3d &n, const Eigen::Vector3d &Z) {
@@ -106,6 +118,68 @@ inline std::array<LineEndpointTerm, 4> line_endpoint_terms(const MonoDepthTwoVie
     terms[2] = {R.transpose() * (g.scale * (l.za2 + g.shift2) * l.a2 - t), l.n1, l.a2, l.za2, false};
     terms[3] = {R.transpose() * (g.scale * (l.zb2 + g.shift2) * l.b2 - t), l.n1, l.b2, l.zb2, false};
     return terms;
+}
+
+// One of the four endpoint terms of the depth residual, see the top of this file
+struct LineDepthTerm {
+    LineEndpointTerm end;      // the mapped endpoint Z (as for the reprojection)
+    Eigen::Vector3d P, Q;      // endpoints of the line of the other view, in the frame of Z
+    Eigen::Vector3d pa, qa;    // their rays (z = 1)
+    double pz, qz;             // and depths (without the shift)
+    Eigen::Vector3d v, w;      // v = P (e^T Q) - Q (e^T P), w = v / |v|
+    double r;                  // w^T (Z - P) / Z_3
+    bool valid;                // Z in front of the camera and |v| not degenerate
+};
+
+inline std::array<LineDepthTerm, 4> line_depth_terms(const MonoDepthTwoViewGeometry &g, const TwoViewLine &l) {
+    const std::array<LineEndpointTerm, 4> ends = line_endpoint_terms(g, l);
+    std::array<LineDepthTerm, 4> terms;
+    for (int i = 0; i < 4; ++i) {
+        LineDepthTerm &d = terms[i];
+        d.end = ends[i];
+        if (d.end.forward) {
+            d.pa = l.a2, d.qa = l.b2, d.pz = l.za2, d.qz = l.zb2;
+            d.P = g.scale * (l.za2 + g.shift2) * l.a2;
+            d.Q = g.scale * (l.zb2 + g.shift2) * l.b2;
+        } else {
+            d.pa = l.a1, d.qa = l.b1, d.pz = l.za1, d.qz = l.zb1;
+            d.P = (l.za1 + g.shift1) * l.a1;
+            d.Q = (l.zb1 + g.shift1) * l.b1;
+        }
+        const Eigen::Vector3d e = d.Q - d.P;
+        d.v = d.P * e.dot(d.Q) - d.Q * e.dot(d.P);
+        const double nv = d.v.norm();
+        d.valid = d.end.Z(2) > 0 && nv > 1e-12 * (d.P.squaredNorm() + d.Q.squaredNorm()) * e.norm();
+        d.w = d.valid ? Eigen::Vector3d(d.v / nv) : Eigen::Vector3d::Zero();
+        d.r = d.valid ? d.w.dot(d.end.Z - d.P) / d.end.Z(2) : 0.0;
+    }
+    return terms;
+}
+
+// MSAC score of the depth terms (as compute_twoview_line_reprojection_msac_score)
+inline double compute_twoview_line_depth_msac_score(const MonoDepthTwoViewGeometry &g,
+                                                    const std::vector<TwoViewLine> &lines, double reproj_scale,
+                                                    double sq_threshold, std::vector<char> *inliers = nullptr) {
+    const double s_sq = reproj_scale * reproj_scale;
+    double score = 0.0;
+    if (inliers)
+        inliers->resize(lines.size());
+    for (size_t k = 0; k < lines.size(); ++k) {
+        bool inlier = true;
+        for (const LineDepthTerm &term : line_depth_terms(g, lines[k])) {
+            if (!term.valid) {
+                score += sq_threshold;
+                inlier = false;
+                continue;
+            }
+            const double r_sq = s_sq * term.r * term.r;
+            score += std::min(r_sq, sq_threshold);
+            inlier &= r_sq < sq_threshold;
+        }
+        if (inliers)
+            (*inliers)[k] = inlier;
+    }
+    return score;
 }
 
 // MSAC score of the reprojection terms, an endpoint behind the camera costs the threshold. A line is an inlier if all
@@ -174,17 +248,21 @@ inline double compute_twoview_line_msac_score(const MonoDepthTwoViewGeometry &g,
                                               int line_residual, double residual_scale, double reproj_scale,
                                               double sq_threshold, std::vector<char> *inliers = nullptr) {
     double score = 0.0;
-    std::vector<char> rot_inliers, reproj_inliers;
-    if (line_residual != 4)
+    std::vector<char> rot_inliers, reproj_inliers, depth_inliers;
+    if (uses_direction_residual(line_residual) || uses_plane_residual(line_residual))
         score += compute_twoview_line_msac_score(g.pose.R(), lines, line_residual, residual_scale, sq_threshold,
                                                  inliers ? &rot_inliers : nullptr);
     if (uses_reprojection_residual(line_residual))
         score += compute_twoview_line_reprojection_msac_score(g, lines, reproj_scale, sq_threshold,
                                                               inliers ? &reproj_inliers : nullptr);
+    if (uses_depth_residual(line_residual))
+        score += compute_twoview_line_depth_msac_score(g, lines, reproj_scale, sq_threshold,
+                                                       inliers ? &depth_inliers : nullptr);
     if (inliers) {
         inliers->assign(lines.size(), 1);
         for (size_t k = 0; k < lines.size(); ++k)
-            (*inliers)[k] = (rot_inliers.empty() || rot_inliers[k]) && (reproj_inliers.empty() || reproj_inliers[k]);
+            (*inliers)[k] = (rot_inliers.empty() || rot_inliers[k]) && (reproj_inliers.empty() || reproj_inliers[k]) &&
+                            (depth_inliers.empty() || depth_inliers[k]);
     }
     return score;
 }
@@ -236,6 +314,69 @@ void add_line_reprojection_jacobians(Accumulator &acc, const MonoDepthTwoViewGeo
     }
 }
 
+// Depth terms of the line refiner, only for MonoDepthTwoViewGeometry (no-ops for CameraPose)
+template <typename Accumulator>
+void add_line_depth_residuals(Accumulator &, const CameraPose &, const TwoViewLine &, double, double) {}
+
+template <typename Accumulator>
+void add_line_depth_residuals(Accumulator &acc, const MonoDepthTwoViewGeometry &g, const TwoViewLine &l,
+                              double reproj_scale, double weight) {
+    for (const LineDepthTerm &term : line_depth_terms(g, l))
+        if (term.valid)
+            acc.add_residual(reproj_scale * term.r, weight);
+}
+
+template <int NumParams, typename Accumulator>
+void add_line_depth_jacobians(Accumulator &, const CameraPose &, const TwoViewLine &, double, double) {}
+
+template <int NumParams, typename Accumulator>
+void add_line_depth_jacobians(Accumulator &acc, const MonoDepthTwoViewGeometry &g, const TwoViewLine &l,
+                              double reproj_scale, double weight) {
+    const Eigen::Matrix3d R = g.pose.R();
+    for (const LineDepthTerm &term : line_depth_terms(g, l)) {
+        if (!term.valid)
+            continue;
+        const Eigen::Vector3d &Z = term.end.Z, &P = term.P, &Q = term.Q, &w = term.w;
+        const double inv_z = 1.0 / Z(2);
+        const Eigen::Vector3d e = Q - P;
+        // dr/dZ, dr/dP, dr/dQ (see the top of this file)
+        Eigen::RowVector3d dZ = w.transpose();
+        dZ(2) -= term.r;
+        dZ *= inv_z;
+        const Eigen::RowVector3d gv =
+            (Z - P).transpose() * (Eigen::Matrix3d::Identity() - w * w.transpose()) * (inv_z / term.v.norm());
+        const Eigen::Matrix3d dv_dP =
+            e.dot(Q) * Eigen::Matrix3d::Identity() - P * Q.transpose() + Q * P.transpose() - Q * e.transpose();
+        const Eigen::Matrix3d dv_dQ =
+            P * Q.transpose() + P * e.transpose() - e.dot(P) * Eigen::Matrix3d::Identity() - Q * P.transpose();
+        const Eigen::RowVector3d dP = -inv_z * w.transpose() + gv * dv_dP, dQ = gv * dv_dQ;
+
+        Eigen::Matrix<double, 1, NumParams> J = Eigen::Matrix<double, 1, NumParams>::Zero();
+        if (term.end.forward) {
+            // Z = R ((z + shift1) a) + t, P = scale (pz + shift2) pa, Q = scale (qz + shift2) qa
+            const Eigen::Vector3d X = (term.end.z + g.shift1) * term.end.a;
+            J.template block<1, 3>(0, 0) = -dZ * R * twoview_skew(X);
+            J.template block<1, 3>(0, 3) = dZ;
+            J(0, 6) = (dP * ((term.pz + g.shift2) * term.pa) + dQ * ((term.qz + g.shift2) * term.qa)).value();
+            if constexpr (NumParams == 9) {
+                J(0, 7) = (dZ * R * term.end.a).value();
+                J(0, 8) = g.scale * (dP * term.pa + dQ * term.qa).value();
+            }
+        } else {
+            // Z = R^T (scale (z + shift2) a - t), P = (pz + shift1) pa, Q = (qz + shift1) qa
+            J.template block<1, 3>(0, 0) = dZ * twoview_skew(Z);
+            J.template block<1, 3>(0, 3) = -dZ * R.transpose();
+            J(0, 6) = (term.end.z + g.shift2) * (dZ * R.transpose() * term.end.a).value();
+            if constexpr (NumParams == 9) {
+                J(0, 7) = (dP * term.pa + dQ * term.qa).value();
+                J(0, 8) = g.scale * (dZ * R.transpose() * term.end.a).value();
+            }
+        }
+        const Eigen::Matrix<double, 1, NumParams> Js = reproj_scale * J;
+        acc.add_jacobian(reproj_scale * term.r, Js, weight);
+    }
+}
+
 inline Eigen::Matrix3d model_rotation(const CameraPose &pose) { return pose.R(); }
 inline Eigen::Matrix3d model_rotation(const MonoDepthTwoViewGeometry &geometry) { return geometry.pose.R(); }
 
@@ -271,6 +412,8 @@ class TwoViewLineRefiner : public RefinerBase<Model, Accumulator> {
             }
             if (uses_reprojection_residual(line_residual))
                 add_line_reprojection_residuals(acc, model, l, reproj_scale, line_weight);
+            if (uses_depth_residual(line_residual))
+                add_line_depth_residuals(acc, model, l, reproj_scale, line_weight);
         }
         return acc.get_residual();
     }
@@ -286,6 +429,8 @@ class TwoViewLineRefiner : public RefinerBase<Model, Accumulator> {
             }
             if (uses_reprojection_residual(line_residual))
                 add_line_reprojection_jacobians<NumParams>(acc, model, l, reproj_scale, line_weight);
+            if (uses_depth_residual(line_residual))
+                add_line_depth_jacobians<NumParams>(acc, model, l, reproj_scale, line_weight);
             if (!uses_plane_residual(line_residual))
                 continue;
             const Eigen::Vector2d r = residual_scale * line_plane_residual(R, l);
