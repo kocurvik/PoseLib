@@ -197,6 +197,9 @@ struct MonoDepthRelativePoseOptions : TwoViewLineOptions {
     // points with depth), 1 - 1L1P (relpose_monodepth_1l1p), 2 - 2L (relpose_monodepth_2l), 3 - 2P1L
     // (relpose_monodepth_2p1l). 1 and 2 need the line depths in the frame of the point depths.
     int line_solver = 0;
+    // Inlier threshold of the line reprojection (and line depth) residuals of estimate_monodepth_relative_pose_lines
+    // (line_residual 4-7), in the units of max_errors; 0 - the point reprojection threshold max_errors[0].
+    double max_line_reproj_error = 0.0;
 };
 
 // Three view relative pose (estimate_threeview_relative_pose), see ThreeViewEstimator

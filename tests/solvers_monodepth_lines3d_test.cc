@@ -161,11 +161,51 @@ bool test_line3d_estimators() {
     return true;
 }
 
+// A separate line reprojection threshold: equal to the point reprojection threshold it gives the same result as the
+// default, other values still recover the pose from exact data
+bool test_line_reproj_threshold() {
+    for (size_t case_index = 0; case_index < 5; ++case_index) {
+        const Scene s = setup_scene(60, case_index);
+        const Camera camera("SIMPLE_PINHOLE", {1.0, 0.0, 0.0}, -1, -1);
+        std::vector<Line2D> l1, l2;
+        std::vector<Eigen::Vector2d> depths1, depths2;
+        for (size_t k = 0; k < s.L1.size(); ++k) {
+            l1.emplace_back(s.L1[k].X1.hnormalized(), s.L1[k].X2.hnormalized());
+            l2.emplace_back(s.L2[k].X1.hnormalized(), s.L2[k].X2.hnormalized());
+            depths1.emplace_back(s.L1[k].X1(2), s.L1[k].X2(2));
+            depths2.emplace_back(s.L2[k].X1(2), s.L2[k].X2(2));
+        }
+        auto run = [&](double max_line_reproj_error, MonoDepthTwoViewGeometry *geometry) {
+            MonoDepthRelativePoseOptions opt;
+            opt.line_refine = true;
+            opt.line_residual = 4;
+            opt.ransac.min_iterations = 50;
+            opt.ransac.max_iterations = 50;
+            opt.max_errors = {0.01, 0.001};
+            opt.max_line_reproj_error = max_line_reproj_error;
+            std::vector<char> inliers;
+            return estimate_monodepth_relative_pose_lines(s.x1, s.x2, s.d1, s.d2, l1, l2, depths1, depths2, camera,
+                                                          camera, opt, geometry, &inliers);
+        };
+        MonoDepthTwoViewGeometry g_default, g_same, g_loose, g_strict;
+        run(0.0, &g_default);
+        run(0.01, &g_same);
+        REQUIRE((g_default.pose.q - g_same.pose.q).norm() == 0.0);
+        REQUIRE((g_default.pose.t - g_same.pose.t).norm() == 0.0);
+        REQUIRE(g_default.scale == g_same.scale);
+        REQUIRE(run(0.08, &g_loose).num_inliers == 60);
+        REQUIRE(close_to(g_loose, s, 1e-5));
+        REQUIRE(run(0.002, &g_strict).num_inliers == 60);
+        REQUIRE(close_to(g_strict, s, 1e-5));
+    }
+    return true;
+}
+
 } // namespace test::monodepth_lines3d
 
 using namespace test::monodepth_lines3d;
 
 std::vector<Test> register_solvers_monodepth_lines3d_test() {
     return {TEST(test_1l1p_solver), TEST(test_2l_solver), TEST(test_2l_intersecting), TEST(test_2p1l_solver),
-            TEST(test_line3d_estimators)};
+            TEST(test_line3d_estimators), TEST(test_line_reproj_threshold)};
 }

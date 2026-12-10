@@ -184,6 +184,7 @@ inline void update_monodepth_relative_pose_options(const py::dict &input, MonoDe
     update(input, "weight_sampson", opt.weight_sampson);
     update(input, "segment_solver", opt.segment_solver);
     update(input, "line_solver", opt.line_solver);
+    update(input, "max_line_reproj_error", opt.max_line_reproj_error);
     update_twoview_line_options(input, opt);
 }
 

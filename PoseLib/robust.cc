@@ -28,6 +28,7 @@
 
 #include "robust.h"
 
+#include "PoseLib/robust/estimators/relative_pose_lines.h"
 #include "PoseLib/robust/estimators/threeview_relpose.h"
 #include "PoseLib/robust/optim/twoview_lines.h"
 #include "PoseLib/robust/utils.h"
@@ -520,6 +521,7 @@ RansacStats estimate_monodepth_relative_pose_lines(
     MonoDepthRelativePoseOptions opt_scaled = opt;
     opt_scaled.max_errors[0] = opt.max_errors[0] * scale; // reproj error
     opt_scaled.max_errors[1] = opt.max_errors[1] * scale; // epipolar error
+    opt_scaled.max_line_reproj_error = opt.max_line_reproj_error * scale;
 
     RansacStats stats =
         ransac_monodepth_relpose_lines(x1_calib, x2_calib, depth_1, depth_2, L1, L2, opt_scaled, geometry, inliers);
@@ -539,7 +541,7 @@ RansacStats estimate_monodepth_relative_pose_lines(
         if (opt.line_refine) {
             const std::vector<TwoViewLine> lines = make_twoview_lines(L1, L2);
             const double line_scale = opt_scaled.max_errors[1] / std::sin(opt.max_line_angle * M_PI / 180.0);
-            const double reproj_scale = std::sqrt(scale_reproj);
+            const double reproj_scale = line_reproj_scale(opt_scaled);
             std::vector<char> line_inliers;
             compute_twoview_line_msac_score(*geometry, lines, opt.line_residual, line_scale, reproj_scale,
                                             opt_scaled.max_errors[1] * opt_scaled.max_errors[1], &line_inliers);

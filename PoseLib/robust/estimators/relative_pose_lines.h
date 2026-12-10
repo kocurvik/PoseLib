@@ -67,7 +67,8 @@ class RelativePoseLineEstimator {
 // the MSAC score and the local optimization (opt.line_refine, as in RelativePoseLineEstimator; the line residuals are
 // in the units of the Sampson error). The minimal samples are those of RelativePoseMonoDepthEstimator.
 // opt.line_residual 4, 5 add the line reprojection residual (see TwoViewLine), scaled as the point reprojection errors
-// (sqrt(scale_reproj)), 6, 7 also the line depth residual; they need line depths in the frame of the point depths.
+// (sqrt(scale_reproj)) or, with opt.max_line_reproj_error, so that this threshold maps to the Sampson threshold
+// (line_reproj_scale), 6, 7 also the line depth residual; they need line depths in the frame of the point depths.
 // opt.line_solver selects the minimal samples: 0 - those of RelativePoseMonoDepthEstimator (3 points with depth),
 // 1 - 1 line + 1 point with depth (relpose_monodepth_1l1p), 2 - 2 lines (relpose_monodepth_2l), 3 - 2 points with depth
 // + 1 line direction (relpose_monodepth_2p1l). Without enough lines (or points) the samples of
@@ -76,6 +77,13 @@ class RelativePoseLineEstimator {
 // points (fixed iteration counts are assumed).
 //   x1, x2 - points in normalized image coordinates, d1, d2 - their depths
 //   L1, L2 - 3D line segments in the camera frames (depth * ray), arbitrary scale per view
+// Scale of the line reprojection (and depth) residuals to the units of the Sampson error: max_errors[1] / the line
+// reprojection threshold (opt.max_line_reproj_error, or max_errors[0] if not set, which is sqrt(scale_reproj)).
+inline double line_reproj_scale(const MonoDepthRelativePoseOptions &opt) {
+    const double threshold = opt.max_line_reproj_error > 0.0 ? opt.max_line_reproj_error : opt.max_errors[0];
+    return threshold > 0.0 ? opt.max_errors[1] / threshold : 0.0;
+}
+
 class MonoDepthRelativePoseLineEstimator {
   public:
     MonoDepthRelativePoseLineEstimator(const MonoDepthRelativePoseOptions &opt, const std::vector<Point2D> &x1,
@@ -88,7 +96,7 @@ class MonoDepthRelativePoseLineEstimator {
           scale_reproj(opt.max_errors[0] > 0.0
                            ? (opt.max_errors[1] * opt.max_errors[1]) / (opt.max_errors[0] * opt.max_errors[0])
                            : 0.0),
-          reproj_scale(std::sqrt(scale_reproj)) {
+          reproj_scale(line_reproj_scale(opt)) {
         rng = opt.ransac.seed;
     }
 
