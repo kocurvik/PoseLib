@@ -98,9 +98,29 @@ bool test_5p1l_solver() {
     return true;
 }
 
+bool test_1l3p_solver() {
+    int solved = 0, max_sols = 0;
+    for (size_t case_index = 0; case_index < 200; ++case_index) {
+        const Scene s = setup_scene(3, 1, case_index);
+        std::vector<MonoDepthTwoViewGeometry> models;
+        relpose_metric_1l3p(s.L1[0], s.L2[0], s.x1, s.x2, &models);
+        REQUIRE(models.size() <= 12);
+        max_sols = std::max(max_sols, static_cast<int>(models.size()));
+        for (const MonoDepthTwoViewGeometry &g : models) {
+            if (close_to(g.pose, s, 1e-6) && std::abs(g.scale - s.scale) < 1e-6) {
+                ++solved;
+                break;
+            }
+        }
+    }
+    std::cout << "1L3P: " << solved << " / 200, max solutions " << max_sols << "\n";
+    REQUIRE(solved == 200);
+    return true;
+}
+
 // the estimator recovers the pose, t in the unit of the line depths of view 1 and the scale of view 2, from exact data
 bool test_metric_line_estimator() {
-    for (int solver : {0, 2}) {
+    for (int solver : {0, 2, 3, 4}) {
         for (int line_residual : {1, 5}) {
             for (size_t case_index = 0; case_index < 10; ++case_index) {
                 const Scene s = setup_scene(60, 30, case_index);
@@ -143,5 +163,5 @@ bool test_metric_line_estimator() {
 using namespace test::metric_lines;
 
 std::vector<Test> register_solvers_metric_lines_test() {
-    return {TEST(test_p3l_solver), TEST(test_5p1l_solver), TEST(test_metric_line_estimator)};
+    return {TEST(test_p3l_solver), TEST(test_5p1l_solver), TEST(test_1l3p_solver), TEST(test_metric_line_estimator)};
 }

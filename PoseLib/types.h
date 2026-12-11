@@ -201,8 +201,8 @@ struct MonoDepthRelativePoseOptions : TwoViewLineOptions {
     // (line_residual 4-7), in the units of max_errors; 0 - the point reprojection threshold max_errors[0].
     double max_line_reproj_error = 0.0;
     // Minimal solver of estimate_metric_relative_pose_lines (MetricLineRelativePoseEstimator, no point depths, the
-    // line depths of view 1 set the unit of t): 0 - P3L (3 lines), 2 - 5P1L (5 points + 1 line), see
-    // relpose_metric_lines.h (1 is not used)
+    // line depths of view 1 set the unit of t): 0 - P3L (3 lines), 2 - 5P1L (5 points + 1 line), 3 - 2L (2 lines with
+    // depth in both views), 4 - 1L3P (1 such line + 3 points), see relpose_metric_lines.h (1 is not used)
     int metric_line_solver = 0;
 };
 

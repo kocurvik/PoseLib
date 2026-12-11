@@ -226,8 +226,26 @@ double MetricLineRelativePoseEstimator::initial_scale(const CameraPose &pose) co
 void MetricLineRelativePoseEstimator::generate_models(std::vector<MonoDepthTwoViewGeometry> *models) {
     models->clear();
     const size_t num_lines = L1.size(), num_pts = x1.size();
+    const int solver = opt.metric_line_solver;
+    if (solver == 3 && num_lines >= 2) {
+        // 2L: R, t and the scale from two 3D-3D lines (none for close to parallel or intersecting lines)
+        draw_sample(2, num_lines, &line_sample, rng);
+        relpose_monodepth_2l(L1[line_sample[0]], L1[line_sample[1]], L2[line_sample[0]], L2[line_sample[1]], models);
+        return;
+    }
+    if (solver == 4 && num_lines >= 1 && num_pts >= 3) {
+        // 1L3P: R, t and the scale from one 3D-3D line and three points
+        const size_t l = random_int(rng) % num_lines;
+        draw_sample(3, num_pts, &point_sample, rng);
+        for (size_t k = 0; k < 3; ++k) {
+            x1s3[k] = x1[point_sample[k]].homogeneous().normalized();
+            x2s3[k] = x2[point_sample[k]].homogeneous().normalized();
+        }
+        relpose_metric_1l3p(L1[l], L2[l], x1s3, x2s3, models);
+        return;
+    }
     std::vector<CameraPose> poses;
-    if (opt.metric_line_solver == 0 && num_lines >= 3) {
+    if (solver == 0 && num_lines >= 3) {
         // P3L
         draw_sample(3, num_lines, &line_sample, rng);
         const std::vector<Line3D> Ls = {L1[line_sample[0]], L1[line_sample[1]], L1[line_sample[2]]};
@@ -235,7 +253,7 @@ void MetricLineRelativePoseEstimator::generate_models(std::vector<MonoDepthTwoVi
                                                  lines[line_sample[2]].n2};
         relpose_metric_p3l(Ls, ns, &poses);
     } else {
-        // 5P1L (also with fewer than 3 lines for P3L), 5pt without lines
+        // 5P1L (also the fallback with too few lines), 5pt without lines
         if (num_pts < 5)
             return;
         draw_sample(5, num_pts, &point_sample, rng);
