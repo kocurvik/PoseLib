@@ -5,10 +5,13 @@
 #include "PoseLib/robust/utils.h"
 #include "PoseLib/solvers/relpose_2l2p.h"
 #include "PoseLib/solvers/relpose_5pt.h"
+#include "PoseLib/solvers/relpose_metric_lines.h"
 #include "PoseLib/solvers/relpose_monodepth_lines3d.h"
 #include "PoseLib/solvers/relpose_monodepth_segments.h"
 #include "PoseLib/solvers/relpose_upright_3pt.h"
 #include "PoseLib/solvers/relpose_upright_3pt_qep.h"
+
+#include <algorithm>
 
 namespace poselib {
 
@@ -199,6 +202,114 @@ void MonoDepthRelativePoseLineEstimator::refine_model(MonoDepthTwoViewGeometry *
     bundle_opt.loss_scale = opt.max_errors[1];
     refine_monodepth_relpose_lines(x1, x2, d1, d2, lines, opt.line_residual, model, scale_reproj, opt.weight_sampson,
                                    bundle_opt, opt.estimate_shift, opt.line_weight, line_scale, reproj_scale);
+}
+
+double MetricLineRelativePoseEstimator::initial_scale(const CameraPose &pose) const {
+    const Eigen::Matrix3d Rt = pose.R().transpose();
+    const Eigen::Vector3d Rt_t = Rt * pose.t;
+    std::vector<double> scales;
+    scales.reserve(2 * L2.size());
+    for (size_t k = 0; k < L2.size(); ++k) {
+        const double b = lines[k].n1.dot(Rt_t);
+        for (const Eigen::Vector3d &Y : {L2[k].X1, L2[k].X2}) {
+            const double a = lines[k].n1.dot(Rt * Y);
+            if (std::abs(a) > 1e-12 * Y.norm() && b / a > 0)
+                scales.push_back(b / a);
+        }
+    }
+    if (scales.empty())
+        return 1.0;
+    std::nth_element(scales.begin(), scales.begin() + scales.size() / 2, scales.end());
+    return scales[scales.size() / 2];
+}
+
+void MetricLineRelativePoseEstimator::generate_models(std::vector<MonoDepthTwoViewGeometry> *models) {
+    models->clear();
+    const size_t num_lines = L1.size(), num_pts = x1.size();
+    int solver = opt.metric_line_solver;
+    if ((solver == 0 && num_lines < 3) || (solver == 1 && (num_lines < 2 || num_pts < 2)))
+        solver = 2;
+    std::vector<CameraPose> poses;
+    std::vector<size_t> sample;
+    auto rays = [&](const std::vector<size_t> &idx, std::vector<Eigen::Vector3d> *r1, std::vector<Eigen::Vector3d> *r2) {
+        r1->resize(idx.size());
+        r2->resize(idx.size());
+        for (size_t k = 0; k < idx.size(); ++k) {
+            (*r1)[k] = x1[idx[k]].homogeneous().normalized();
+            (*r2)[k] = x2[idx[k]].homogeneous().normalized();
+        }
+    };
+    std::vector<Eigen::Vector3d> r1, r2;
+    if (solver == 0) {
+        sample.resize(3);
+        draw_sample(3, num_lines, &sample, rng);
+        const std::vector<Line3D> Ls = {L1[sample[0]], L1[sample[1]], L1[sample[2]]};
+        const std::vector<Eigen::Vector3d> ns = {lines[sample[0]].n2, lines[sample[1]].n2, lines[sample[2]].n2};
+        relpose_metric_p3l(Ls, ns, &poses);
+    } else if (solver == 1) {
+        // cos(10 deg), nearly parallel lines do not determine the rotation
+        constexpr double max_cos = 0.98480775301;
+        std::vector<size_t> line_sample(2);
+        draw_sample(2, num_lines, &line_sample, rng);
+        if (std::abs(lines[line_sample[0]].d1.dot(lines[line_sample[1]].d1)) > max_cos)
+            return;
+        sample.resize(2);
+        draw_sample(2, num_pts, &sample, rng);
+        rays(sample, &r1, &r2);
+        relpose_metric_2l2p(L1[line_sample[0]], L1[line_sample[1]], lines[line_sample[0]].n2,
+                            lines[line_sample[1]].n2, r1, r2, &poses);
+    } else {
+        if (num_pts < 5)
+            return;
+        sample.resize(5);
+        draw_sample(5, num_pts, &sample, rng);
+        rays(sample, &r1, &r2);
+        if (num_lines == 0) {
+            relpose_5pt(r1, r2, &poses);
+        } else {
+            const size_t l = random_int(rng) % num_lines;
+            relpose_metric_5p1l(r1, r2, L1[l], lines[l].n2, &poses);
+        }
+    }
+    for (const CameraPose &p : poses) {
+        MonoDepthTwoViewGeometry g;
+        g.pose = p;
+        g.scale = initial_scale(p);
+        models->push_back(g);
+    }
+}
+
+double MetricLineRelativePoseEstimator::score_model(const MonoDepthTwoViewGeometry &model,
+                                                    size_t *inlier_count) const {
+    const double sq_threshold = opt.max_errors[1] * opt.max_errors[1];
+    double score = compute_sampson_msac_score(model.pose, x1, x2, sq_threshold, inlier_count);
+    if (opt.line_refine)
+        score += opt.line_weight * compute_twoview_line_msac_score(model, lines, opt.line_residual, line_scale,
+                                                                   reproj_scale, sq_threshold);
+    return score;
+}
+
+void MetricLineRelativePoseEstimator::refine_model(MonoDepthTwoViewGeometry *model) const {
+    BundleOptions bundle_opt;
+    bundle_opt.loss_type = BundleOptions::LossType::TRUNCATED;
+    bundle_opt.loss_scale = opt.max_errors[1];
+    bundle_opt.max_iterations = 25;
+    if (!opt.line_refine) {
+        // points only (as RelativePoseLineEstimator), the length of t is kept
+        std::vector<char> inliers;
+        const int num_inl =
+            get_inliers(model->pose, x1, x2, 5 * (opt.max_errors[1] * opt.max_errors[1]), &inliers);
+        if (num_inl <= 5)
+            return;
+        const double t_norm = model->pose.t.norm();
+        refine_relpose(select_points(x1, inliers), select_points(x2, inliers), &model->pose, bundle_opt);
+        if (model->pose.t.norm() > 0)
+            model->pose.t *= t_norm / model->pose.t.norm();
+        return;
+    }
+    // all points and lines with a truncated loss, as MonoDepthRelativePoseLineEstimator::refine_model
+    refine_monodepth_relpose_lines(x1, x2, ones, ones, lines, opt.line_residual, model, 0.0, 1.0, bundle_opt, false,
+                                   opt.line_weight, line_scale, reproj_scale);
 }
 
 void MonoDepthRelativePoseSegmentEstimator::generate_models(std::vector<MonoDepthTwoViewGeometry> *models) {

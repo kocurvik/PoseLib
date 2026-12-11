@@ -123,6 +123,52 @@ class MonoDepthRelativePoseLineEstimator {
     RNG_t rng;
 };
 
+// Relative pose from points without depths and lines with depth in which the line depths of view 1 set the unit of the
+// translation (MonoDepthTwoViewGeometry: t in that unit, scale = the scale of the line depths of view 2 relative to
+// those of view 1, no shifts), so that the line depths of each view may have an arbitrary (unknown) scale. Minimal
+// samples (opt.metric_line_solver, relpose_metric_lines.h): 0 - P3L (3 lines), 1 - 2L2P (2 lines + 2 points, pairs of
+// lines within 10 deg of parallel in view 1 are skipped), 2 - 5P1L (5 points + 1 line); with too few lines 5P1L, without
+// lines 5pt (unit t). The scale of each hypothesis is the median over the line endpoints of view 2 of the scale that
+// maps the endpoint to the plane of the line in view 1, n1^T R^T (scale Y - t) = 0 (1 if none is positive).
+// Score: Sampson error of the points, with opt.line_refine also the lines (opt.line_residual, as
+// MonoDepthRelativePoseLineEstimator: the reprojection residual of line_residual 4, 5 maps the endpoints of view 1 with
+// R X + t and those of view 2 with R^T (scale Y - t)). LO / refinement: MonoDepthRelPoseRefiner with the Sampson error
+// only (scale_reproj = 0) and the line refiner. sample_sz is the number of sampled points (1 for P3L, for the iteration
+// count only).
+//   x1, x2 - points in normalized image coordinates
+//   L1, L2 - 3D line segments in the camera frames (depth * ray), arbitrary scale per view
+class MetricLineRelativePoseEstimator {
+  public:
+    MetricLineRelativePoseEstimator(const MonoDepthRelativePoseOptions &opt, const std::vector<Point2D> &x1,
+                                    const std::vector<Point2D> &x2, const std::vector<Line3D> &L1,
+                                    const std::vector<Line3D> &L2)
+        : sample_sz(opt.metric_line_solver == 2 ? 5 : (opt.metric_line_solver == 1 ? 2 : 1)), num_data(x1.size()),
+          opt(opt), x1(x1), x2(x2), L1(L1), L2(L2), lines(make_twoview_lines(L1, L2)), ones(x1.size(), 1.0),
+          line_scale(opt.max_errors[1] / std::sin(opt.max_line_angle * M_PI / 180.0)),
+          reproj_scale(line_reproj_scale(opt)) {
+        rng = opt.ransac.seed;
+    }
+
+    void generate_models(std::vector<MonoDepthTwoViewGeometry> *models);
+    double score_model(const MonoDepthTwoViewGeometry &model, size_t *inlier_count) const;
+    void refine_model(MonoDepthTwoViewGeometry *model) const;
+    // the scale of the line depths of view 2 for the pose (see above)
+    double initial_scale(const CameraPose &pose) const;
+
+    const size_t sample_sz;
+    const size_t num_data;
+
+  private:
+    const MonoDepthRelativePoseOptions &opt;
+    const std::vector<Point2D> &x1, &x2;
+    const std::vector<Line3D> &L1, &L2;
+    const std::vector<TwoViewLine> lines;
+    const std::vector<double> ones; // dummy point depths of the refiner (unused with scale_reproj = 0)
+    const double line_scale;
+    const double reproj_scale;
+    RNG_t rng;
+};
+
 // RePoseD with the minimal samples from matched segments with depth (opt.segment_solver), the score and the refinement
 // are those of RelativePoseMonoDepthEstimator (points only). A segment is two 3D-3D point matches.
 //   0 - 1S1P: 1 segment + 1 point without its depth (relpose_monodepth_1s1p)

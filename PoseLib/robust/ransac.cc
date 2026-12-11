@@ -243,6 +243,20 @@ RansacStats ransac_monodepth_relpose_lines(const std::vector<Point2D> &x1, const
     return stats;
 }
 
+RansacStats ransac_metric_relpose_lines(const std::vector<Point2D> &x1, const std::vector<Point2D> &x2,
+                                       const std::vector<Line3D> &L1, const std::vector<Line3D> &L2,
+                                       const MonoDepthRelativePoseOptions &opt, MonoDepthTwoViewGeometry *best_model,
+                                       std::vector<char> *best_inliers) {
+    best_model->pose.q << 1.0, 0.0, 0.0, 0.0;
+    best_model->pose.t.setZero();
+    best_model->scale = 1.0;
+    best_model->shift1 = best_model->shift2 = 0.0;
+    MetricLineRelativePoseEstimator estimator(opt, x1, x2, L1, L2);
+    RansacStats stats = ransac<MetricLineRelativePoseEstimator>(estimator, opt.ransac, best_model);
+    get_inliers(best_model->pose, x1, x2, opt.max_errors[1] * opt.max_errors[1], best_inliers);
+    return stats;
+}
+
 RansacStats ransac_monodepth_relpose_segments(const std::vector<Point2D> &x1, const std::vector<Point2D> &x2,
                                               const std::vector<double> &d1, const std::vector<double> &d2,
                                               const std::vector<Line3D> &S1, const std::vector<Line3D> &S2,

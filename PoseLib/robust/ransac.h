@@ -89,6 +89,13 @@ RansacStats ransac_monodepth_relpose_lines(const std::vector<Point2D> &x1, const
                                            const MonoDepthRelativePoseOptions &opt,
                                            MonoDepthTwoViewGeometry *best_model, std::vector<char> *best_inliers);
 
+// Points without depths and lines with depth of arbitrary scale per view, t in the unit of the line depths of view 1
+// (MetricLineRelativePoseEstimator)
+RansacStats ransac_metric_relpose_lines(const std::vector<Point2D> &x1, const std::vector<Point2D> &x2,
+                                       const std::vector<Line3D> &L1, const std::vector<Line3D> &L2,
+                                       const MonoDepthRelativePoseOptions &opt, MonoDepthTwoViewGeometry *best_model,
+                                       std::vector<char> *best_inliers);
+
 // RePoseD with minimal samples from matched segments with depth (MonoDepthRelativePoseSegmentEstimator)
 RansacStats ransac_monodepth_relpose_segments(const std::vector<Point2D> &x1, const std::vector<Point2D> &x2,
                                               const std::vector<double> &d1, const std::vector<double> &d2,

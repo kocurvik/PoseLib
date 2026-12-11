@@ -112,6 +112,21 @@ RansacStats estimate_monodepth_relative_pose_lines(
     const Camera &camera1, const Camera &camera2, const MonoDepthRelativePoseOptions &opt,
     MonoDepthTwoViewGeometry *geometry, std::vector<char> *inliers);
 
+// Relative pose from points without depths and lines with depth whose scale is unknown in each view (e.g. a line model
+// with a per-image scale): the line depths of view 1 set the unit of t, geometry->scale is the scale of the line depths
+// of view 2 relative to view 1, see MetricLineRelativePoseEstimator (MonoDepthRelativePoseOptions.metric_line_solver:
+// 0 - P3L, 1 - 2L2P, 2 - 5P1L). Thresholds: max_errors[1] (Sampson, px), max_line_angle (deg), the line reprojection
+// threshold max_line_reproj_error or max_errors[0] (px). The returned t is in the unit of line_depths_1.
+RansacStats estimate_metric_relative_pose_lines(const std::vector<Point2D> &points2D_1,
+                                                const std::vector<Point2D> &points2D_2,
+                                                const std::vector<Line2D> &lines2D_1,
+                                                const std::vector<Line2D> &lines2D_2,
+                                                const std::vector<Eigen::Vector2d> &line_depths_1,
+                                                const std::vector<Eigen::Vector2d> &line_depths_2,
+                                                const Camera &camera1, const Camera &camera2,
+                                                const MonoDepthRelativePoseOptions &opt,
+                                                MonoDepthTwoViewGeometry *geometry, std::vector<char> *inliers);
+
 // RePoseD (estimate_monodepth_relative_pose) with minimal samples from matched segments with depth, see
 // MonoDepthRelativePoseSegmentEstimator. segments2D_1[k] matches segments2D_2[k] endpoint by endpoint, the score and the
 // refinement use the points only.

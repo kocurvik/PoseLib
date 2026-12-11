@@ -30,6 +30,7 @@ set(SOURCES
     solvers/relpose_2l2p.cc
     solvers/relpose_monodepth_segments.cc
     solvers/relpose_monodepth_lines3d.cc
+    solvers/relpose_metric_lines.cc
     solvers/threeview_2sift.cc
     solvers/relpose_upright_planar_2pt.cc
     solvers/relpose_upright_planar_3pt.cc
@@ -106,6 +107,7 @@ set(HEADERS_PUBLIC
     solvers/relpose_2l2p.h
     solvers/relpose_monodepth_segments.h
     solvers/relpose_monodepth_lines3d.h
+    solvers/relpose_metric_lines.h
     solvers/threeview_2sift.h
     solvers/relpose_upright_planar_2pt.h
     solvers/relpose_upright_planar_3pt.h

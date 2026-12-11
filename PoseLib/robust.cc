@@ -34,6 +34,7 @@
 #include "PoseLib/robust/utils.h"
 #include "robust/recalibrator.h"
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace poselib {
@@ -554,6 +555,75 @@ RansacStats estimate_monodepth_relative_pose_lines(
                                      weight_sampson, scaled_bundle_opt, opt.estimate_shift);
         }
     }
+    return stats;
+}
+
+RansacStats estimate_metric_relative_pose_lines(const std::vector<Point2D> &points2D_1,
+                                                const std::vector<Point2D> &points2D_2,
+                                                const std::vector<Line2D> &lines2D_1,
+                                                const std::vector<Line2D> &lines2D_2,
+                                                const std::vector<Eigen::Vector2d> &line_depths_1,
+                                                const std::vector<Eigen::Vector2d> &line_depths_2,
+                                                const Camera &camera1, const Camera &camera2,
+                                                const MonoDepthRelativePoseOptions &opt,
+                                                MonoDepthTwoViewGeometry *geometry, std::vector<char> *inliers) {
+    const size_t num_pts = points2D_1.size();
+    std::vector<Point2D> x1_calib(num_pts), x2_calib(num_pts);
+    for (size_t k = 0; k < num_pts; ++k) {
+        camera1.unproject(points2D_1[k], &x1_calib[k]);
+        camera2.unproject(points2D_2[k], &x2_calib[k]);
+    }
+    // conditioning: both views' line depths divided by the median line depth of view 1, t is scaled back at the end
+    std::vector<double> z1;
+    for (const Eigen::Vector2d &d : line_depths_1) {
+        z1.push_back(d(0));
+        z1.push_back(d(1));
+    }
+    double unit = 1.0;
+    if (!z1.empty()) {
+        std::nth_element(z1.begin(), z1.begin() + z1.size() / 2, z1.end());
+        if (z1[z1.size() / 2] > 0)
+            unit = z1[z1.size() / 2];
+    }
+    std::vector<Eigen::Vector2d> ld1(line_depths_1), ld2(line_depths_2);
+    for (Eigen::Vector2d &d : ld1)
+        d /= unit;
+    for (Eigen::Vector2d &d : ld2)
+        d /= unit;
+    const std::vector<Line3D> L1 = calibrate_lines(lines2D_1, ld1, camera1);
+    const std::vector<Line3D> L2 = calibrate_lines(lines2D_2, ld2, camera2);
+
+    const double scale = 0.5 * (1.0 / camera1.focal() + 1.0 / camera2.focal());
+    MonoDepthRelativePoseOptions opt_scaled = opt;
+    opt_scaled.max_errors[0] = opt.max_errors[0] * scale;
+    opt_scaled.max_errors[1] = opt.max_errors[1] * scale;
+    opt_scaled.max_line_reproj_error = opt.max_line_reproj_error * scale;
+
+    RansacStats stats = ransac_metric_relpose_lines(x1_calib, x2_calib, L1, L2, opt_scaled, geometry, inliers);
+    if (stats.num_inliers > 5) {
+        BundleOptions bundle_opt = opt.bundle;
+        bundle_opt.loss_scale = 0.5 * opt_scaled.max_errors[1];
+        const std::vector<Point2D> x1_inliers = select_inliers(x1_calib, *inliers);
+        const std::vector<Point2D> x2_inliers = select_inliers(x2_calib, *inliers);
+        if (opt.line_refine) {
+            const std::vector<TwoViewLine> lines = make_twoview_lines(L1, L2);
+            const double line_scale = opt_scaled.max_errors[1] / std::sin(opt.max_line_angle * M_PI / 180.0);
+            const double reproj_scale = line_reproj_scale(opt_scaled);
+            std::vector<char> line_inliers;
+            compute_twoview_line_msac_score(*geometry, lines, opt.line_residual, line_scale, reproj_scale,
+                                            opt_scaled.max_errors[1] * opt_scaled.max_errors[1], &line_inliers);
+            const std::vector<double> ones(x1_inliers.size(), 1.0);
+            refine_monodepth_relpose_lines(x1_inliers, x2_inliers, ones, ones, select_inliers(lines, line_inliers),
+                                           opt.line_residual, geometry, 0.0, 1.0, bundle_opt, false, opt.line_weight,
+                                           line_scale, reproj_scale);
+        } else {
+            const double t_norm = geometry->pose.t.norm();
+            refine_relpose(x1_inliers, x2_inliers, &geometry->pose, bundle_opt);
+            if (geometry->pose.t.norm() > 0)
+                geometry->pose.t *= t_norm / geometry->pose.t.norm();
+        }
+    }
+    geometry->pose.t *= unit;
     return stats;
 }
 
