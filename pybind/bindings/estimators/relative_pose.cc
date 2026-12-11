@@ -672,7 +672,7 @@ void register_relative_pose(py::module &m) {
           py::arg("line_depths_1"), py::arg("line_depths_2"), py::arg("camera1"), py::arg("camera2"),
           py::arg("opt") = py::dict(),
           "Relative pose from points without depths and lines with depth of unknown scale per view, t in the unit "
-          "of line_depths_1 (metric_line_solver: 0 - P3L, 1 - 2L2P, 2 - 5P1L).");
+          "of line_depths_1 (metric_line_solver: 0 - P3L, 2 - 5P1L).");
     m.def("estimate_metric_relative_pose_lines",
           py::overload_cast<const V2 &, const V2 &, const V4 &, const V4 &, const V2 &, const V2 &, const py::dict &,
                             const py::dict &, const py::dict &>(&estimate_metric_relative_pose_lines_wrapper),
@@ -680,7 +680,7 @@ void register_relative_pose(py::module &m) {
           py::arg("line_depths_1"), py::arg("line_depths_2"), py::arg("camera1_dict"), py::arg("camera2_dict"),
           py::arg("opt") = py::dict(),
           "Relative pose from points without depths and lines with depth of unknown scale per view, t in the unit "
-          "of line_depths_1 (metric_line_solver: 0 - P3L, 1 - 2L2P, 2 - 5P1L).");
+          "of line_depths_1 (metric_line_solver: 0 - P3L, 2 - 5P1L).");
 
     m.def("estimate_monodepth_relative_pose_segments", &estimate_monodepth_relative_pose_segments_wrapper,
           py::arg("points2D_1"), py::arg("points2D_2"), py::arg("depth_1"), py::arg("depth_2"), py::arg("segments2D_1"),

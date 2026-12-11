@@ -226,45 +226,29 @@ double MetricLineRelativePoseEstimator::initial_scale(const CameraPose &pose) co
 void MetricLineRelativePoseEstimator::generate_models(std::vector<MonoDepthTwoViewGeometry> *models) {
     models->clear();
     const size_t num_lines = L1.size(), num_pts = x1.size();
-    const int solver = opt.metric_line_solver;
-    // the selected solver, or the 5P1L / 5pt fallback with too few lines (or points)
-    const bool fallback = (solver == 0 && num_lines < 3) || (solver == 1 && (num_lines < 2 || num_pts < 2));
     std::vector<CameraPose> poses;
-    // rays (unit) of the points of a sample, x1s / x2s are sized to it in the constructor
-    auto rays = [&](const std::vector<size_t> &idx) {
-        for (size_t k = 0; k < idx.size(); ++k) {
-            x1s[k] = x1[idx[k]].homogeneous().normalized();
-            x2s[k] = x2[idx[k]].homogeneous().normalized();
-        }
-    };
-    if (solver == 2 || fallback) {
-        if (num_pts < 5)
-            return;
-        draw_sample(5, num_pts, &fallback_sample, rng);
-        rays(fallback_sample);
-        if (num_lines == 0) {
-            relpose_5pt(x1s, x2s, &poses);
-        } else {
-            const size_t l = random_int(rng) % num_lines;
-            relpose_metric_5p1l(x1s, x2s, L1[l], lines[l].n2, &poses);
-        }
-    } else if (solver == 0) {
+    if (opt.metric_line_solver == 0 && num_lines >= 3) {
+        // P3L
         draw_sample(3, num_lines, &line_sample, rng);
         const std::vector<Line3D> Ls = {L1[line_sample[0]], L1[line_sample[1]], L1[line_sample[2]]};
         const std::vector<Eigen::Vector3d> ns = {lines[line_sample[0]].n2, lines[line_sample[1]].n2,
                                                  lines[line_sample[2]].n2};
         relpose_metric_p3l(Ls, ns, &poses);
     } else {
-        // cos(10 deg), nearly parallel lines do not determine the rotation
-        constexpr double max_cos = 0.98480775301;
-        draw_sample(2, num_lines, &line_sample, rng);
-        if (std::abs(lines[line_sample[0]].d1.dot(lines[line_sample[1]].d1)) > max_cos)
+        // 5P1L (also with fewer than 3 lines for P3L), 5pt without lines
+        if (num_pts < 5)
             return;
-        draw_sample(2, num_pts, &point_sample, rng);
-        rays(point_sample);
-        const std::vector<Eigen::Vector3d> r1 = {x1s[0], x1s[1]}, r2 = {x2s[0], x2s[1]};
-        relpose_metric_2l2p(L1[line_sample[0]], L1[line_sample[1]], lines[line_sample[0]].n2,
-                            lines[line_sample[1]].n2, r1, r2, &poses);
+        draw_sample(5, num_pts, &point_sample, rng);
+        for (size_t k = 0; k < 5; ++k) {
+            x1s[k] = x1[point_sample[k]].homogeneous().normalized();
+            x2s[k] = x2[point_sample[k]].homogeneous().normalized();
+        }
+        if (num_lines == 0) {
+            relpose_5pt(x1s, x2s, &poses);
+        } else {
+            const size_t l = random_int(rng) % num_lines;
+            relpose_metric_5p1l(x1s, x2s, L1[l], lines[l].n2, &poses);
+        }
     }
     for (const CameraPose &p : poses) {
         MonoDepthTwoViewGeometry g;

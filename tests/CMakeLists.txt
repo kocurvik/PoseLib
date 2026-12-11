@@ -19,6 +19,7 @@ add_executable(run_tests
     threeview_test.cc
     solvers_monodepth_segments_test.cc
     solvers_monodepth_lines3d_test.cc
+    solvers_metric_lines_test.cc
     recalibrator_test.cc
 )
 target_link_libraries(run_tests PRIVATE PoseLib::PoseLib Eigen3::Eigen)

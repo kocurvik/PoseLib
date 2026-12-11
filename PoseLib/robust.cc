@@ -567,6 +567,8 @@ RansacStats estimate_metric_relative_pose_lines(const std::vector<Point2D> &poin
                                                 const Camera &camera1, const Camera &camera2,
                                                 const MonoDepthRelativePoseOptions &opt,
                                                 MonoDepthTwoViewGeometry *geometry, std::vector<char> *inliers) {
+    if (opt.metric_line_solver != 0 && opt.metric_line_solver != 2)
+        throw std::invalid_argument("metric_line_solver must be 0 (P3L) or 2 (5P1L)");
     const size_t num_pts = points2D_1.size();
     std::vector<Point2D> x1_calib(num_pts), x2_calib(num_pts);
     for (size_t k = 0; k < num_pts; ++k) {
