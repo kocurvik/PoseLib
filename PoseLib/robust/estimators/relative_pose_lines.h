@@ -147,6 +147,13 @@ class MetricLineRelativePoseEstimator {
           line_scale(opt.max_errors[1] / std::sin(opt.max_line_angle * M_PI / 180.0)),
           reproj_scale(line_reproj_scale(opt)) {
         rng = opt.ransac.seed;
+        // samples of the selected solver (points, lines) and of the 5P1L / 5pt fallback (5 points)
+        const int solver = opt.metric_line_solver;
+        point_sample.resize(solver == 2 ? 5 : (solver == 1 ? 2 : 0));
+        line_sample.resize(solver == 0 ? 3 : (solver == 1 ? 2 : 1));
+        fallback_sample.resize(5);
+        x1s.resize(5); // rays of the 5 point fallback / 5P1L sample, the first two those of 2L2P
+        x2s.resize(5);
     }
 
     void generate_models(std::vector<MonoDepthTwoViewGeometry> *models);
@@ -167,6 +174,8 @@ class MetricLineRelativePoseEstimator {
     const double line_scale;
     const double reproj_scale;
     RNG_t rng;
+    std::vector<size_t> point_sample, line_sample, fallback_sample;
+    std::vector<Eigen::Vector3d> x1s, x2s;
 };
 
 // RePoseD with the minimal samples from matched segments with depth (opt.segment_solver), the score and the refinement
