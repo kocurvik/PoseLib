@@ -23,11 +23,9 @@ int relpose_metric_p3l(const std::vector<Line3D> &L1, const std::vector<Eigen::V
                        std::vector<CameraPose> *output);
 
 // 1 line with depth in both views (L1 in view 1, L2 in view 2 with an unknown scale) + 3 points, minimal, R, t and
-// the scale (scale * L2 = R L1 + t). The directions give R up to the angle theta about the line direction of view 2 (and
-// the sign of the line direction); the three epipolar constraints c_i^T t = 0, c_i = R x1_i x x2_i, have a solution iff
-// det [c_1; c_2; c_3] = 0, a polynomial of degree 6 in tan(theta / 2) for each sign (real roots by Sturm sequences); t =
-// lambda (null vector of the c_i), lambda and the scale from the position of the line (2 linear equations). Up to 12
-// solutions with the scale > 0, the points and the endpoints of L1 in front of both cameras.
+// the scale (scale * L2 = R L1 + t). R and the direction of t from the upright 3 point solver (relpose_upright_3pt) with
+// the line directions as the common direction (both signs of the direction of view 2), |t| and the scale from the line
+// as in 5P1L. Up to 8 solutions with |t| > 0, the scale > 0, the points and the endpoints of L1 in front of both cameras.
 int relpose_metric_1l3p(const Line3D &L1, const Line3D &L2, const std::vector<Eigen::Vector3d> &x1,
                         const std::vector<Eigen::Vector3d> &x2, std::vector<MonoDepthTwoViewGeometry> *output);
 

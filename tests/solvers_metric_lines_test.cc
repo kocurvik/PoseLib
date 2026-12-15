@@ -111,7 +111,7 @@ bool test_1l3p_solver() {
         const Scene s = setup_scene(3, 1, case_index);
         std::vector<MonoDepthTwoViewGeometry> models;
         relpose_metric_1l3p(s.L1[0], s.L2[0], s.x1, s.x2, &models);
-        REQUIRE(models.size() <= 12);
+        REQUIRE(models.size() <= 8);
         max_sols = std::max(max_sols, static_cast<int>(models.size()));
         for (const MonoDepthTwoViewGeometry &g : models) {
             if (close_to(g.pose, s, 1e-6) && std::abs(g.scale - s.scale) < 1e-6) {
