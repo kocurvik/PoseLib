@@ -31,9 +31,11 @@ int relpose_metric_p3l(const std::vector<Line3D> &L1, const std::vector<Eigen::V
 int relpose_metric_1l3p(const Line3D &L1, const Line3D &L2, const std::vector<Eigen::Vector3d> &x1,
                         const std::vector<Eigen::Vector3d> &x2, std::vector<MonoDepthTwoViewGeometry> *output);
 
-// 5 points + 1 line: R and the direction of t from the 5 point solver, |t| from the line, n2^T (R X + lambda t) = 0
-// (least squares over the two endpoints, lambda > 0). Up to 10 solutions.
+// 5 points + 1 line with depth in both views (L1 in view 1, L2 in view 2 with an unknown scale): R and the direction of
+// t from the 5 point solver, |t| from the endpoints of L1 on the plane of L2, n2^T (R X + lambda t) = 0, and the scale
+// from the endpoints of L2 on the plane of L1, n1^T R^T (scale Y - t) = 0 (each summed over the two endpoints,
+// lambda > 0, scale > 0). Up to 10 solutions.
 int relpose_metric_5p1l(const std::vector<Eigen::Vector3d> &x1, const std::vector<Eigen::Vector3d> &x2,
-                        const Line3D &L1, const Eigen::Vector3d &n2, std::vector<CameraPose> *output);
+                        const Line3D &L1, const Line3D &L2, std::vector<MonoDepthTwoViewGeometry> *output);
 
 } // namespace poselib

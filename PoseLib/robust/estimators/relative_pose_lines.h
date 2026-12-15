@@ -128,9 +128,9 @@ class MonoDepthRelativePoseLineEstimator {
 // those of view 1, no shifts), so that the line depths of each view may have an arbitrary (unknown) scale. Minimal
 // samples (opt.metric_line_solver, relpose_metric_lines.h): 0 - P3L (3 lines), 2 - 5P1L (5 points + 1 line), 3 - 2L
 // (2 lines with depth in both views, relpose_monodepth_2l), 4 - 1L3P (1 line with depth in both views + 3 points); 1 is
-// not used. With too few lines 5P1L, without lines 5pt (unit t). 2L and 1L3P give the scale of view 2, for P3L and 5P1L
-// it is the median over the line endpoints of view 2 of the scale that maps the endpoint to the plane of the line in
-// view 1, n1^T R^T (scale Y - t) = 0 (1 if none is positive).
+// not used. With too few lines 5P1L, without lines 5pt (unit t). 2L, 1L3P and 5P1L give the scale of view 2 from the
+// sampled lines; for P3L (and 5pt) it is the median over the line endpoints of view 2 of the scale that maps the
+// endpoint to the plane of the line in view 1, n1^T R^T (scale Y - t) = 0 (1 if none is positive).
 // Score: Sampson error of the points, with opt.line_refine also the lines (opt.line_residual, as
 // MonoDepthRelativePoseLineEstimator: the reprojection residual of line_residual 4, 5 maps the endpoints of view 1 with
 // R X + t and those of view 2 with R^T (scale Y - t)). LO / refinement: MonoDepthRelPoseRefiner with the Sampson error

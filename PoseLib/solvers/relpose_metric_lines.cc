@@ -125,21 +125,37 @@ int relpose_metric_1l3p(const Line3D &L1, const Line3D &L2, const std::vector<Ei
 }
 
 int relpose_metric_5p1l(const std::vector<Eigen::Vector3d> &x1, const std::vector<Eigen::Vector3d> &x2,
-                        const Line3D &L1, const Eigen::Vector3d &n2, std::vector<CameraPose> *output) {
+                        const Line3D &L1, const Line3D &L2, std::vector<MonoDepthTwoViewGeometry> *output) {
     output->clear();
+    // normals of the planes through the camera centers and the image lines
+    const Eigen::Vector3d n1 = L1.X1.cross(L1.X2);
+    const Eigen::Vector3d n2 = L2.X1.cross(L2.X2);
     std::vector<CameraPose> poses;
     relpose_5pt(x1, x2, &poses);
     for (CameraPose &p : poses) {
         const Eigen::Matrix3d R = p.R();
+        // |t|: the endpoints of view 1 on the plane of view 2, n2^T (R X + lambda t) = 0, summed over both endpoints
         const double a = n2.dot(p.t);
         if (std::abs(a) < 1e-12 * n2.norm() * p.t.norm())
             continue;
-        const double lambda = -0.5 * (n2.dot(R * L1.X1) + n2.dot(R * L1.X2)) / a;
+        const double lambda = -0.5 * n2.dot(R * (L1.X1 + L1.X2)) / a;
         if (lambda <= 0)
             continue;
         p.t *= lambda;
-        if (line_in_front(p, L1))
-            output->push_back(p);
+        // scale: the endpoints of view 2 on the plane of view 1, n1^T R^T (scale Y - t) = 0, summed over both endpoints
+        const Eigen::Vector3d Rn1 = R * n1; // n1^T R^T v = (R n1)^T v
+        const double b = Rn1.dot(L2.X1 + L2.X2);
+        if (std::abs(b) < 1e-12 * n1.norm() * (L2.X1.norm() + L2.X2.norm()))
+            continue;
+        const double scale = 2.0 * Rn1.dot(p.t) / b;
+        if (scale <= 0)
+            continue;
+        if (!line_in_front(p, L1))
+            continue;
+        MonoDepthTwoViewGeometry g;
+        g.pose = p;
+        g.scale = scale;
+        output->push_back(g);
     }
     return static_cast<int>(output->size());
 }

@@ -81,17 +81,24 @@ bool test_5p1l_solver() {
     int solved = 0;
     for (size_t case_index = 0; case_index < 200; ++case_index) {
         const Scene s = setup_scene(5, 1, case_index);
-        std::vector<CameraPose> poses;
-        relpose_metric_5p1l(s.x1, s.x2, s.L1[0], s.n2[0], &poses);
+        std::vector<MonoDepthTwoViewGeometry> models;
+        relpose_metric_5p1l(s.x1, s.x2, s.L1[0], s.L2[0], &models);
+        REQUIRE(models.size() <= 10);
         // 1e-4: the 5 point solver is accurate to ~1e-5 in a few configurations
-        if (any_close(poses, s, 1e-4)) {
+        bool found = false;
+        double best = 1e9;
+        for (const MonoDepthTwoViewGeometry &g : models) {
+            const double err = (g.pose.R() - s.pose.R()).norm() + (g.pose.t - s.pose.t).norm() +
+                               std::abs(g.scale - s.scale) / s.scale;
+            best = std::min(best, err);
+            if (close_to(g.pose, s, 1e-4) && std::abs(g.scale - s.scale) < 1e-4 * s.scale)
+                found = true;
+        }
+        if (found) {
             ++solved;
             continue;
         }
-        double best = 1e9;
-        for (const CameraPose &p : poses)
-            best = std::min(best, (p.R() - s.pose.R()).norm() + (p.t - s.pose.t).norm());
-        std::cout << "5P1L case " << case_index << ": " << poses.size() << " solutions, closest " << best << "\n";
+        std::cout << "5P1L case " << case_index << ": " << models.size() << " solutions, closest " << best << "\n";
     }
     std::cout << "5P1L: " << solved << " / 200\n";
     REQUIRE(solved == 200);

@@ -264,8 +264,10 @@ void MetricLineRelativePoseEstimator::generate_models(std::vector<MonoDepthTwoVi
         if (num_lines == 0) {
             relpose_5pt(x1s, x2s, &poses);
         } else {
+            // 5P1L: R, t and the scale from the five points and one 3D-3D line
             const size_t l = random_int(rng) % num_lines;
-            relpose_metric_5p1l(x1s, x2s, L1[l], lines[l].n2, &poses);
+            relpose_metric_5p1l(x1s, x2s, L1[l], L2[l], models);
+            return;
         }
     }
     for (const CameraPose &p : poses) {
