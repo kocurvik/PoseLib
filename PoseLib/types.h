@@ -134,6 +134,9 @@ struct TwoViewLineOptions {
     // With line_refine: false keeps the lines out of the MSAC score (points only, Sampson), so that they are used only
     // in the local optimization and the final refinement
     bool line_score = true;
+    // With line_refine and line_score: false leaves the line reprojection (and depth) terms out of the MSAC score, so
+    // that plane + reprojection scores with the plane terms only (the reprojection is used in LO and refinement)
+    bool line_score_reproj = true;
     // Line threshold (deg), mapped to the point (Sampson) threshold: line residuals are scaled by
     // max_error / sin(max_line_angle)
     double max_line_angle = 2.0;

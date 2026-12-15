@@ -94,6 +94,13 @@ inline bool uses_plane_residual(int line_residual) {
 }
 inline bool uses_reprojection_residual(int line_residual) { return line_residual >= 4 && line_residual <= 7; }
 inline bool uses_depth_residual(int line_residual) { return line_residual == 6 || line_residual == 7; }
+// line_residual of the MSAC score: without the reprojection (and depth) terms if score_reproj is false, i.e. plane +
+// reprojection (+ depth) -> plane, reprojection (+ depth) -> no line term (-1)
+inline int score_line_residual(int line_residual, bool score_reproj) {
+    if (score_reproj || !uses_reprojection_residual(line_residual))
+        return line_residual;
+    return uses_plane_residual(line_residual) ? 1 : -1;
+}
 
 // Signed distance (normalized image coordinates) of the projection of Z to the image line with normal n
 inline double line_point_distance(const Eigen::Vector3d &n, const Eigen::Vector3d &Z) {

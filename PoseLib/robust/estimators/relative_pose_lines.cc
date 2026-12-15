@@ -184,9 +184,9 @@ double MonoDepthRelativePoseLineEstimator::score_model(const MonoDepthTwoViewGeo
                                                        size_t *inlier_count) const {
     double score = point_estimator.score_model(model, inlier_count);
     if (opt.line_refine && opt.line_score)
-        score += opt.line_weight * compute_twoview_line_msac_score(model, lines, opt.line_residual, line_scale,
-                                                                   reproj_scale,
-                                                                   opt.max_errors[1] * opt.max_errors[1]);
+        score += opt.line_weight * compute_twoview_line_msac_score(
+                                       model, lines, score_line_residual(opt.line_residual, opt.line_score_reproj),
+                                       line_scale, reproj_scale, opt.max_errors[1] * opt.max_errors[1]);
     return score;
 }
 
@@ -283,8 +283,9 @@ double MetricLineRelativePoseEstimator::score_model(const MonoDepthTwoViewGeomet
     const double sq_threshold = opt.max_errors[1] * opt.max_errors[1];
     double score = compute_sampson_msac_score(model.pose, x1, x2, sq_threshold, inlier_count);
     if (opt.line_refine && opt.line_score)
-        score += opt.line_weight * compute_twoview_line_msac_score(model, lines, opt.line_residual, line_scale,
-                                                                   reproj_scale, sq_threshold);
+        score += opt.line_weight * compute_twoview_line_msac_score(
+                                       model, lines, score_line_residual(opt.line_residual, opt.line_score_reproj),
+                                       line_scale, reproj_scale, sq_threshold);
     return score;
 }
 
