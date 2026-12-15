@@ -111,7 +111,7 @@ void RelativePoseLineEstimator::generate_models_1l3p(std::vector<CameraPose> *mo
 double RelativePoseLineEstimator::score_model(const CameraPose &pose, size_t *inlier_count) const {
     const double sq_threshold = opt.max_error * opt.max_error;
     double score = compute_sampson_msac_score(pose, x1, x2, sq_threshold, inlier_count);
-    if (opt.line_refine)
+    if (opt.line_refine && opt.line_score)
         score += opt.line_weight *
                  compute_twoview_line_msac_score(pose.R(), lines, opt.line_residual, line_scale, sq_threshold);
     return score;
@@ -183,7 +183,7 @@ void MonoDepthRelativePoseLineEstimator::generate_models(std::vector<MonoDepthTw
 double MonoDepthRelativePoseLineEstimator::score_model(const MonoDepthTwoViewGeometry &model,
                                                        size_t *inlier_count) const {
     double score = point_estimator.score_model(model, inlier_count);
-    if (opt.line_refine)
+    if (opt.line_refine && opt.line_score)
         score += opt.line_weight * compute_twoview_line_msac_score(model, lines, opt.line_residual, line_scale,
                                                                    reproj_scale,
                                                                    opt.max_errors[1] * opt.max_errors[1]);
@@ -282,7 +282,7 @@ double MetricLineRelativePoseEstimator::score_model(const MonoDepthTwoViewGeomet
                                                     size_t *inlier_count) const {
     const double sq_threshold = opt.max_errors[1] * opt.max_errors[1];
     double score = compute_sampson_msac_score(model.pose, x1, x2, sq_threshold, inlier_count);
-    if (opt.line_refine)
+    if (opt.line_refine && opt.line_score)
         score += opt.line_weight * compute_twoview_line_msac_score(model, lines, opt.line_residual, line_scale,
                                                                    reproj_scale, sq_threshold);
     return score;

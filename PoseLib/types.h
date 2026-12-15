@@ -131,6 +131,9 @@ struct AbsolutePoseOptions {
 struct TwoViewLineOptions {
     // Lines also in the MSAC score, the local optimization and the final refinement (otherwise points only)
     bool line_refine = false;
+    // With line_refine: false keeps the lines out of the MSAC score (points only, Sampson), so that they are used only
+    // in the local optimization and the final refinement
+    bool line_score = true;
     // Line threshold (deg), mapped to the point (Sampson) threshold: line residuals are scaled by
     // max_error / sin(max_line_angle)
     double max_line_angle = 2.0;

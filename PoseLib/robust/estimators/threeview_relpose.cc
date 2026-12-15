@@ -163,7 +163,7 @@ void ThreeViewEstimator::generate_models_2sift(std::vector<ThreeViewGeometry> *m
 
 double ThreeViewEstimator::score_model(const ThreeViewGeometry &model, size_t *inlier_count) const {
     double score = threeview_sampson_score(model, x1, x2, x3, sq_threshold, inlier_count, nullptr);
-    if (opt.line_refine) {
+    if (opt.line_refine && opt.line_score) {
         const Eigen::Matrix3d R12 = model.pose12.R(), R13 = model.pose13.R();
         const double th = sq_threshold;
         score += opt.line_weight *
