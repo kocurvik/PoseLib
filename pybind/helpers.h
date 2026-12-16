@@ -109,6 +109,7 @@ inline void update_twoview_line_options(const py::dict &input, TwoViewLineOption
     update(input, "line_refine", opt.line_refine);
     update(input, "line_score", opt.line_score);
     update(input, "line_score_reproj", opt.line_score_reproj);
+    update(input, "line_score_dir", opt.line_score_dir);
     update(input, "max_line_angle", opt.max_line_angle);
     update(input, "line_weight", opt.line_weight);
     update(input, "line_residual", opt.line_residual);

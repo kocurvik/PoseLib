@@ -99,12 +99,12 @@ template <int NumParams> bool check_monodepth(bool refine_shift) {
         geometry.shift1 = 0.05;
         geometry.shift2 = -0.03;
     }
-    // 4, 5: line reprojection, 6, 7: + line depth (scale 0.8)
-    for (int line_residual = 0; line_residual < 8; ++line_residual) {
+    // 4, 5: line reprojection, 6, 7: + line depth (scale 0.8), 8: direction + plane + reprojection
+    for (int line_residual = 0; line_residual < 9; ++line_residual) {
         MonoDepthRelPoseRefiner<UniformWeightVector, TestAccumulator> pts_refiner(x1, x2, d1, d2, 0.5, 1.0,
                                                                                   refine_shift);
-        TwoViewLineRefiner<MonoDepthTwoViewGeometry, NumParams, TestAccumulator> line_refiner(
-            lines, line_residual, 0.7, 3.0, &pts_refiner, 0.8);
+        TwoViewLineRefiner<MonoDepthTwoViewGeometry, NumParams, TestAccumulator> line_refiner(lines, line_residual, 0.7,
+                                                                                              3.0, &pts_refiner, 0.8);
         if (!check_refiner(line_refiner, geometry))
             return false;
         HybridRefiner<MonoDepthTwoViewGeometry, TestAccumulator> refiner;
@@ -173,11 +173,32 @@ bool test_twoview_line_depth_zero() {
 bool test_twoview_line_monodepth_jacobian() { return check_monodepth<7>(false); }
 bool test_twoview_line_monodepth_shift_jacobian() { return check_monodepth<9>(true); }
 
+// The residuals left in the MSAC score without the reprojection (score_reproj) or the direction (score_dir) terms
+bool test_twoview_line_score_residual() {
+    for (int r = 0; r < 9; ++r)
+        REQUIRE(score_line_residual(r, true, true) == r);
+    REQUIRE(score_line_residual(5, false) == 1);
+    REQUIRE(score_line_residual(7, false) == 1);
+    REQUIRE(score_line_residual(4, false) == -1);
+    REQUIRE(score_line_residual(0, true, false) == -1);
+    REQUIRE(score_line_residual(1, true, false) == 1);
+    REQUIRE(score_line_residual(2, true, false) == 1);
+    REQUIRE(score_line_residual(3, true, false) == 3);
+    REQUIRE(score_line_residual(5, true, false) == 5);
+    REQUIRE(score_line_residual(8, true, false) == 5);
+    REQUIRE(score_line_residual(8, false, true) == 2);
+    REQUIRE(score_line_residual(8, false, false) == 1);
+    return true;
+}
+
 } // namespace test::twoview_lines
 
 using namespace test::twoview_lines;
 std::vector<Test> register_optim_twoview_lines_test() {
-    return {TEST(test_twoview_line_relpose_jacobian), TEST(test_twoview_line_monodepth_jacobian),
-            TEST(test_twoview_line_monodepth_shift_jacobian), TEST(test_twoview_line_reprojection_zero),
-            TEST(test_twoview_line_depth_zero)};
+    return {TEST(test_twoview_line_relpose_jacobian),
+            TEST(test_twoview_line_monodepth_jacobian),
+            TEST(test_twoview_line_monodepth_shift_jacobian),
+            TEST(test_twoview_line_reprojection_zero),
+            TEST(test_twoview_line_depth_zero),
+            TEST(test_twoview_line_score_residual)};
 }

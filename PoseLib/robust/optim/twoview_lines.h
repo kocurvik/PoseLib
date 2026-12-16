@@ -20,7 +20,8 @@ namespace poselib {
 //                                                each component uses the depth in one view only)
 // line_residual: 0 - direction, 1 - plane, 2 - both (two separately robustified terms per line), 3 - plane with
 // the two components robustified separately (a bad depth in one view does not discard the other component),
-// 4 - reprojection, 5 - plane + reprojection, 6 - reprojection + depth, 7 - plane + reprojection + depth.
+// 4 - reprojection, 5 - plane + reprojection, 6 - reprojection + depth, 7 - plane + reprojection + depth,
+// 8 - direction + plane + reprojection.
 // Depth (6, 7, MonoDepthTwoViewGeometry only, as the reprojection): each endpoint Z mapped to the other view (as for
 // the reprojection) is compared with the 3D line through the endpoints P, Q of the other view in the frame of Z
 // (forward: P = scale (z + shift2) a, backward: P = (z + shift1) a). The reprojection measures the offset of Z from the
@@ -88,18 +89,40 @@ inline Eigen::Vector2d line_plane_residual(const Eigen::Matrix3d &R, const TwoVi
     return Eigen::Vector2d(l.n2.dot(R * l.d1), l.d2.dot(R * l.n1));
 }
 
-inline bool uses_direction_residual(int line_residual) { return line_residual == 0 || line_residual == 2; }
-inline bool uses_plane_residual(int line_residual) {
-    return line_residual == 1 || line_residual == 2 || line_residual == 3 || line_residual == 5 || line_residual == 7;
+inline bool uses_direction_residual(int line_residual) {
+    return line_residual == 0 || line_residual == 2 || line_residual == 8;
 }
-inline bool uses_reprojection_residual(int line_residual) { return line_residual >= 4 && line_residual <= 7; }
+inline bool uses_plane_residual(int line_residual) {
+    return line_residual == 1 || line_residual == 2 || line_residual == 3 || line_residual == 5 || line_residual == 7 ||
+           line_residual == 8;
+}
+inline bool uses_reprojection_residual(int line_residual) {
+    return (line_residual >= 4 && line_residual <= 7) || line_residual == 8;
+}
 inline bool uses_depth_residual(int line_residual) { return line_residual == 6 || line_residual == 7; }
-// line_residual of the MSAC score: without the reprojection (and depth) terms if score_reproj is false, i.e. plane +
-// reprojection (+ depth) -> plane, reprojection (+ depth) -> no line term (-1)
-inline int score_line_residual(int line_residual, bool score_reproj) {
-    if (score_reproj || !uses_reprojection_residual(line_residual))
-        return line_residual;
-    return uses_plane_residual(line_residual) ? 1 : -1;
+// line_residual of the MSAC score: without the reprojection (and depth) terms if score_reproj is false and without the
+// direction term if score_dir is false, e.g. plane + reprojection (+ depth) -> plane, direction + plane + reprojection
+// -> plane + reprojection (score_dir false) or direction + plane (score_reproj false); -1 if no line term is left
+inline int score_line_residual(int line_residual, bool score_reproj, bool score_dir = true) {
+    const bool dir = uses_direction_residual(line_residual) && score_dir;
+    const bool plane = uses_plane_residual(line_residual);
+    const bool reproj = uses_reprojection_residual(line_residual) && score_reproj;
+    const bool depth = uses_depth_residual(line_residual) && score_reproj;
+    if (dir == uses_direction_residual(line_residual) && reproj == uses_reprojection_residual(line_residual))
+        return line_residual; // nothing removed (keeps 3, plane with separate components)
+    if (dir && plane && reproj)
+        return 8;
+    if (dir && plane)
+        return 2;
+    if (dir)
+        return 0;
+    if (plane && reproj)
+        return depth ? 7 : 5;
+    if (reproj)
+        return depth ? 6 : 4;
+    if (plane)
+        return line_residual == 3 ? 3 : 1;
+    return -1;
 }
 
 // Signed distance (normalized image coordinates) of the projection of Z to the image line with normal n
@@ -129,13 +152,13 @@ inline std::array<LineEndpointTerm, 4> line_endpoint_terms(const MonoDepthTwoVie
 
 // One of the four endpoint terms of the depth residual, see the top of this file
 struct LineDepthTerm {
-    LineEndpointTerm end;      // the mapped endpoint Z (as for the reprojection)
-    Eigen::Vector3d P, Q;      // endpoints of the line of the other view, in the frame of Z
-    Eigen::Vector3d pa, qa;    // their rays (z = 1)
-    double pz, qz;             // and depths (without the shift)
-    Eigen::Vector3d v, w;      // v = P (e^T Q) - Q (e^T P), w = v / |v|
-    double r;                  // w^T (Z - P) / Z_3
-    bool valid;                // Z in front of the camera and |v| not degenerate
+    LineEndpointTerm end;   // the mapped endpoint Z (as for the reprojection)
+    Eigen::Vector3d P, Q;   // endpoints of the line of the other view, in the frame of Z
+    Eigen::Vector3d pa, qa; // their rays (z = 1)
+    double pz, qz;          // and depths (without the shift)
+    Eigen::Vector3d v, w;   // v = P (e^T Q) - Q (e^T P), w = v / |v|
+    double r;               // w^T (Z - P) / Z_3
+    bool valid;             // Z in front of the camera and |v| not degenerate
 };
 
 inline std::array<LineDepthTerm, 4> line_depth_terms(const MonoDepthTwoViewGeometry &g, const TwoViewLine &l) {

@@ -137,13 +137,17 @@ struct TwoViewLineOptions {
     // With line_refine and line_score: false leaves the line reprojection (and depth) terms out of the MSAC score, so
     // that plane + reprojection scores with the plane terms only (the reprojection is used in LO and refinement)
     bool line_score_reproj = true;
+    // With line_refine and line_score: false leaves the direction term out of the MSAC score (it is used in LO and
+    // refinement), e.g. direction + plane scores with the plane terms only
+    bool line_score_dir = true;
     // Line threshold (deg), mapped to the point (Sampson) threshold: line residuals are scaled by
     // max_error / sin(max_line_angle)
     double max_line_angle = 2.0;
     // Weight of the line score and residuals
     double line_weight = 1.0;
     // 0 - direction (R d1) x d2, 1 - plane (n2^T R d1, n1^T R^T d2), 2 - both,
-    // 3 - plane with separately robustified components
+    // 3 - plane with separately robustified components, 4-8 with the line reprojection (and depth), see
+    // robust/optim/twoview_lines.h (8 - direction + plane + reprojection)
     int line_residual = 0;
 };
 
